@@ -129,5 +129,5 @@ const fs = require('fs'), path = require('path');
   } finally {
     await browser.close();
   }
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;   // (not process.exit, which can cut off output still being written to a pipe)
 })();

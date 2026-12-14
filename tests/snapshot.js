@@ -95,5 +95,5 @@ const fs = require('fs'), path = require('path'), os = require('os');
     console.error('Could not take the snapshot:', err.message || err);
     failed = true;
   }
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;   // (not process.exit, which can cut off output still being written to a pipe)
 })();

@@ -104,5 +104,5 @@ async function runShard(url, variations, index, of, channel, cdn){
   } catch (err) {
     console.error('Could not run the tests:', err.message || err);
   }
-  process.exit(failed ? 1 : 0);
+  process.exitCode = failed ? 1 : 0;   // (not process.exit, which can cut off output still being written to a pipe)
 })();
