@@ -11,6 +11,12 @@ package). **Auto Detect** finds the tick boxes and the places to write, and sugg
   data, an Emscripten module): lines ~500–870 are minified or base64 vendor code, some lines
   megabytes long. Don't edit them, and keep searches off them (a search that hits them prints
   megabytes). The app's own code starts around line 900.
+- `eForm_Generator_online.html`: the online edition, the same app with its libraries downloaded
+  from jsDelivr (unpkg if that fails), each checked against its hash, instead of embedded (~600 KB).
+  It is built from `eForm_Generator.html` by `tools/build_online.py`: don't edit it; edit the app,
+  then run `python3 tools/build_online.py` and commit both. CI fails if it is out of date
+  (`--check`). The build checks each embedded library is still the npm file it names; a library
+  upgraded in the app needs its entry in the script's `LIBRARIES` updated too.
 - `tests/`: the Auto Detect tests (see `tests/README.md`). Each case in `tests/cases/` is the
   session it was made in (its `session`, Save Session's `.json`), which the tests export as the
   app does; or, for older cases, a finished eForm and its page image(s). Either names the
@@ -144,6 +150,10 @@ test (`barBands`, `solidLine`, `isLine`); they take about a minute here:
 ```
 PW_CHANNEL= node tests/lines.js "http://localhost:8000/eForm_Generator.html#test" --variations
 ```
+
+CI also runs the tests on the online edition, its libraries from the real CDNs. Here, where the
+CDNs can't be reached, `--cdn-from DIR` answers their addresses from DIR, a folder holding the
+npm packages (`DIR/pdfjs-dist@3.11.174/…`); add `--jsdelivr-down` to test the fallback to unpkg.
 
 For a change meant not to change what Auto Detect finds (a refactor, a tidy-up), also compare
 exact snapshots before and after. They are deterministic, so any diff comes from the change:

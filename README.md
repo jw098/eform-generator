@@ -5,7 +5,7 @@ Turns a PDF form into an OSCAR eForm.
 ## Quick start
 
 To quickly generate an eForm, just do the following steps:
-- Download `eForm_Generator.html` and open it in a browser; it runs offline.
+- Download `eForm_Generator.html` and open it in a browser; it runs offline. (Or the much smaller `eForm_Generator_online.html`, the same app, which downloads its libraries (pdf.js, JSZip, Tesseract) from a CDN when it needs them, so it needs the internet.)
 - Load the images: Under `PDF → PNG converter`, browse and select your PDF file. Click `Load onto Canvas`. The image should show up in the canvas.
 - Click `Auto Detect (All Pages)`. 
 - Review each page to ensure the input fields are correctly placed, and are properly tagged (see "Editing input fields" below). Click the buttons for `Page 1`, `Page 2`, etc. to check each page.

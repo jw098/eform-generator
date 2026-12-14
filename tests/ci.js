@@ -3,7 +3,12 @@
 // to-do, and what each test skipped), and exits with 1 if any test failed. To-dos don't fail
 // the run; a to-do that now passes is a warning (take it off the list).
 //
-//   node tests/ci.js <app url ending in #test> [--variations] [--jobs N]
+//   node tests/ci.js <app url ending in #test> [--variations] [--jobs N] [--cdn-from DIR [--jsdelivr-down]]
+//
+// The online edition (eForm_Generator_online.html) downloads its libraries from jsDelivr, or
+// unpkg. --cdn-from DIR answers those downloads from DIR instead, which holds the npm packages'
+// files at the paths the addresses name (DIR/pdfjs-dist@3.11.174/build/pdf.min.js…), for a
+// machine that can't reach them; --jsdelivr-down also makes jsDelivr fail, to test the fallback.
 //
 // The cases are split into N shards of about the same work, each run in a browser of its own
 // at the same time (the default: one per two processors, up to 4, as each keeps two busy, the
@@ -14,7 +19,19 @@
 // installed on the machine (PW_CHANNEL=chrome, the default); set PW_CHANNEL= to use
 // Playwright's own Chromium instead.
 const { chromium } = require('playwright');
-const os = require('os');
+const os = require('os'), fs = require('fs'), path = require('path');
+
+// Answers the online edition's downloads (jsDelivr and unpkg) from the packages in `dir`, as
+// --cdn-from asks; with jsdelivrDown, jsDelivr fails, so unpkg answers
+async function serveCdnFrom(page, dir, jsdelivrDown){
+  const types = { '.js': 'application/javascript', '.json': 'application/json', '.gz': 'application/gzip' };
+  const answer = (route, file) => fs.existsSync(file)
+    ? route.fulfill({ status: 200, body: fs.readFileSync(file), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': types[path.extname(file)] || 'application/octet-stream' } })
+    : route.fulfill({ status: 404, body: 'not found', headers: { 'Access-Control-Allow-Origin': '*' } });
+  await page.route('https://cdn.jsdelivr.net/npm/**', route => jsdelivrDown ? route.abort('connectionrefused')
+    : answer(route, path.join(dir, decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/npm\//, '')))));
+  await page.route('https://unpkg.com/**', route => answer(route, path.join(dir, decodeURIComponent(new URL(route.request().url()).pathname.slice(1)))));
+}
 
 // How many shards to run at once: --jobs N, or one per two processors, up to 4
 function jobsOf(args){
@@ -23,10 +40,11 @@ function jobsOf(args){
 }
 
 // One shard's results: the app with #test in a browser of its own, told which shard it is
-async function runShard(url, variations, index, of, channel){
+async function runShard(url, variations, index, of, channel, cdn){
   const browser = await chromium.launch(channel ? { channel } : {});
   try {
     const page = await browser.newPage();
+    if (cdn) await serveCdnFrom(page, cdn.dir, cdn.jsdelivrDown);
     page.on('pageerror', err => console.error(`page error${of > 1 ? ` (shard ${index + 1})` : ''}:`, err.message));
     await page.addInitScript(s => { window.eformMapperTestShard = s; }, { index, of });
     await page.goto(url);
@@ -46,11 +64,12 @@ async function runShard(url, variations, index, of, channel){
 
 (async () => {
   const args = process.argv.slice(2), url = args[0], variations = args.includes('--variations'), jobs = jobsOf(args);
-  if (!url) { console.error('usage: node tests/ci.js <app url ending in #test> [--variations] [--jobs N]'); process.exit(2); }
+  if (!url) { console.error('usage: node tests/ci.js <app url ending in #test> [--variations] [--jobs N] [--cdn-from DIR [--jsdelivr-down]]'); process.exit(2); }
+  const ci = args.indexOf('--cdn-from'), cdn = ci >= 0 ? { dir: path.resolve(args[ci + 1]), jsdelivrDown: args.includes('--jsdelivr-down') } : null;
   const channel = process.env.PW_CHANNEL ?? 'chrome';
   let failed = true;
   try {
-    const shards = await Promise.all([...Array(jobs).keys()].map(k => runShard(url, variations, k, jobs, channel)));
+    const shards = await Promise.all([...Array(jobs).keys()].map(k => runShard(url, variations, k, jobs, channel, cdn)));
     const results = shards.flat();
     const mark = { pass: '✔', fail: '✘', todo: '○', 'todo-passes': '★' };
     const indent = (s) => s.split('\n').map(l => '      ' + l).join('\n');

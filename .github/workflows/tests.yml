@@ -3,6 +3,8 @@
 # Each run also tests the poorer copies of the cases marked "variations" (--variations): tick
 # boxes and fields, as a clean PDF can come. Then the line tests (tests/lines.js): each band of
 # ink on the case pages and their copies, taken for a line or not, against tests/cases/lines.js.
+# Last, the online edition (eForm_Generator_online.html): that it was rebuilt from the app
+# (tools/build_online.py --check), and the tests again on it, its libraries downloaded from the CDNs.
 name: Auto Detect tests
 on:
   push:
@@ -29,3 +31,9 @@ jobs:
       - name: Run the line tests
         if: success() || failure()
         run: node tests/lines.js "http://localhost:8000/eForm_Generator.html#test" --variations
+      - name: Check the online edition is up to date
+        if: success() || failure()
+        run: python3 tools/build_online.py --check
+      - name: Run the tests on the online edition
+        if: success() || failure()
+        run: node tests/ci.js "http://localhost:8000/eForm_Generator_online.html#test"
