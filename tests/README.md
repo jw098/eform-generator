@@ -183,6 +183,14 @@ the PDF as `pdf` too, as an eForm's case does (its pages are the PDF's, in order
 
 A new case is a session, from a fillable PDF or not: it is easier to read and change.
 
+**A form in French.** The tests read every case's words in English, whatever "Read words in" is
+set to in your browser. A case printed in French says which languages to read it in, as
+"Read words in" names them, in its entry as `ocrLanguage`:
+
+```js
+{ "name": "VISTA enrollment form, in French", "folder": "vista-enrollment-fr", "session": "vista_enrollment_fr_session.json", "ocrLanguage": "eng+fra" }
+```
+
 ## The files
 
 | File | What it is |

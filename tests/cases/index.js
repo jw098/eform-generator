@@ -17,6 +17,8 @@
 //           { test, page, region: [x, y, width, height], reason }. The test is one of the keys
 //           above; boxes whose centre is in the region (page-image pixels) on that page are
 //           left out of it. Without a page, every page; without a region, the whole page.
+//   ocrLanguage (optional) the languages its words are read in, as "Read words in" sets them:
+//           "eng+fra" (English + French) or "fra"; English without it
 //   variations (optional) true: its pages are also tested, tick boxes and fields, in copies
 //           as a clean PDF can come (rendered at another size, printed faint) when asked
 //   variationSkip (optional) tick boxes to leave out of a variation's "each expected tick box
@@ -2616,6 +2618,24 @@ window.TEST_CASE_LIST = [
       {"test": "extraFields", "page": 1, "region": [986, 294, 470, 192], "reason": "the blank under the stamp box's last pale hint row, \"Phone  Fax\" (see the missed stamp field)"},
       {"test": "extraFields", "page": 1, "region": [986, 1598, 470, 122], "reason": "\"Referring Practitioner Signature\": a signature's box, which the eForm leaves to the signature"},
       {"test": "extraFields", "page": 1, "region": [44, 1756, 912, 26], "reason": "the 20 px strip between \"\u2610 Other: ____\" and the box's bottom edge: the line above, inside the box, has no sides joining it to the edge, so the edge reads as an open fill-in line with blank page over it. Tried: no field over a box's bottom edge (both its ends rising) with blank page and no label over it; it lost real blanks under a question inside a box (RMH page 2's \"Please specify\" second line, TWC's \"know anybody in a support recovery facility\" and allergy lines)"}
+    ]
+  },
+  {
+    "name": "VISTA enrollment form, in French (NUCALA patient support: patient and physician details, eligibility criteria with short blanks)",
+    "folder": "vista-enrollment-fr",
+    "session": "vista_enrollment_fr_session.json",
+    "ocrLanguage": "eng+fra",
+    "variations": true,
+    "todo": {
+      "fields": "six blanks not found: the fill-in lines after \"N° d'assurance maladie :\" and the physician's \"Courriel :\" (long lines after a label, as their neighbours are, cause not yet found), and four short blanks inside the eligibility criteria's sentences (\"(nombre d'exacerbations : ____ modérée\", \"dose de CSO : ____ )\", \"(nom du CSO : ____\", \"durée du traitement : ____ )\")",
+      "extraFields": "a field on the patient box's top edge, under the form's header (\"(Apposez l'étiquette ...)\" is inside the box): the edge is taken for a fill-in line with blank page over it",
+      "extraTicks": "the \"o\" of \"ou une période d'observation\" in the condensed print of the criteria is taken for a tick box",
+      "tags": "the SPN score's blank (\"Ma clinique a établi le SPN par endoscopie (0 à 8) ____\") is tagged clinic_name: its label is a sentence that names \"clinique\" in passing; and the blank after \"date de\" / \"l'évaluation : ____ )\" isn't a date field, its label split over two lines"
+    },
+    "skip": [
+      {"test": "extraFields", "page": 1, "region": [355, 1495, 340, 45], "reason": "\"Signature du patient : ____\": a signature line: Auto Detect makes no signatures, and its line is the same in ink and words as a fill-in line after a label, so it is found as a text field"},
+      {"test": "extraFields", "page": 1, "region": [845, 1520, 340, 45], "reason": "\"Signature : ____\" (the person obtaining verbal consent): a signature line: Auto Detect makes no signatures, and its line is the same in ink and words as a fill-in line after a label, so it is found as a text field"},
+      {"test": "extraFields", "page": 1, "region": [375, 1870, 485, 45], "reason": "\"Signature du médecin : ____\": a signature line: Auto Detect makes no signatures, and its line is the same in ink and words as a fill-in line after a label, so it is found as a text field"}
     ]
   }
 ];

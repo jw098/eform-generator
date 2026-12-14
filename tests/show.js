@@ -46,6 +46,7 @@ const fs = require('fs'), path = require('path');
       await H.loadScript('tests/cases/index.js');
       const entry = (window.TEST_CASE_LIST || []).find(e => e.folder === folder);
       if (!entry) throw new Error(`tests/cases/index.js has no case in folder "${folder}"`);
+      T.setOcrLanguage(entry.ocrLanguage);
       const c = await H.loadCase(entry, H.fromServer());
       // (a page by its image's name, or by number: "page2", as a session's pages are named)
       const all = await H.eformPages(c.html, c.images), byNumber = file.match(/^page(\d+)$/i);

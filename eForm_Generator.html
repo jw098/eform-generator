@@ -1203,8 +1203,16 @@ else if (typeof exports === 'object')
   const letPagePaint = () => new Promise(done => { requestAnimationFrame(() => setTimeout(done, 0)); setTimeout(done, 100); });
 
   // ===== Small helpers used throughout =====
+  // Text as plain letters to match words in: accents dropped ("Prénom" -> "Prenom", "cœur" ->
+  // "coeur"), a curly apostrophe made straight, and a French elided word split off the word it
+  // is joined to ("d'assurance" -> "d assurance", "l'évaluation" -> "l evaluation"; not "Patient's")
+  const plainText = (s='') => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/Œ/g, 'OE')
+    .replace(/æ/g, 'ae').replace(/Æ/g, 'AE').replace(/[’‘]/g, "'").replace(/(^|[^A-Za-z])([CDJLMNSTcdjlmnst]|[Qq]u)'(?=[A-Za-z])/g, '$1$2 ');
+  // A label as lowercase words joined by _, to match words in: "Patient's Name" -> "patients_name",
+  // "N° d'assurance maladie" -> "n_d_assurance_maladie"
+  const labelWords = (s='') => plainText(s).toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   // A name as a lookup key, to match names however they are written: "Patient Name" -> "patient_name"
-  const nameKey = (s='') => String(s).toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'').trim();
+  const nameKey = (s='') => plainText(s).toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'').trim();
   // A number kept between min and max
   const clamp = (v,min,max) => Math.max(min, Math.min(max, v));
   // Text made safe to put in HTML
@@ -1376,6 +1384,7 @@ else if (typeof exports === 'object')
   // A label written as a tag's own name ("current_user_id") keeps that tag.
   function guessTag(name='', type='text', label='', owner=''){
     if (type === 'signature' || type === 'drawing' || type === 'circle' || isTickType(type) || isAttachedType(type)) return '';   // (a signature and a free draw area are their type, not a tag; a tick box, a circle toggle and a field's controls have none)
+    label = plainText(label);
     // (a question asks for an answer, not the details it names: "ARE YOU THE PATIENT'S REGULAR
     // PRACTITIONER?")
     if (/\?\s*$/.test(label)) return '';
@@ -1389,16 +1398,15 @@ else if (typeof exports === 'object')
     // "Office stamp" the clinic's name and address. Not a stamp offered in brackets as another way
     // to fill the field, "NAME OF PHYSICIAN (or office stamp)")
     const unbracketed = String(label || '').replace(/\([^)]*\)/g, ' ');
-    if (namesAStamp(unbracketed)) return /(^|[^a-z])(clinic|office)([^a-z]|$)/i.test(unbracketed) ? 'clinic_label' : 'current_user';
-    // (text as lowercase words joined by _: "Patient's Name" -> "patients_name")
-    const underscored = (v) => String(v || '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    const fromName = name && !/^(text|checkbox)_\d+$/.test(name) ? underscored(name).replace(/_\d+$/, '') : '';
-    // (a date's printed format says how to write it, not what it is: "Date (dd/mm/yyyy)" is "Date")
+    if (namesAStamp(unbracketed)) return /(^|[^a-z])(clinic|office|clinique|bureau|cabinet)([^a-z]|$)/i.test(unbracketed) ? 'clinic_label' : 'current_user';
+    const fromName = name && !/^(text|checkbox)_\d+$/.test(name) ? labelWords(name).replace(/_\d+$/, '') : '';
+    // (a date's printed format says how to write it, not what it is: "Date (dd/mm/yyyy)" is "Date",
+    // "Date (JJ/MM/AAAA)" too)
     // (and the rest of a format OCR misread after its start: "(dd/mml/yyyy)")
-    const withoutFormat = (t) => String(t || '').replace(/\bd{1,2}\s*[\/.\-]\s*m[^\s)]*/gi, ' ').replace(new RegExp(DAY_FIRST_RE.source + '|' + YEAR_FIRST_RE.source, 'gi'), ' ');
+    const withoutFormat = (t) => String(t || '').replace(/\b[dj]{1,2}\s*[\/.\-]\s*m[^\s)]*/gi, ' ').replace(new RegExp(DAY_FIRST_RE.source + '|' + YEAR_FIRST_RE.source, 'gi'), ' ');
     // (examples in brackets aren't what is asked: "Physical: (e.g. drug allergies, hepatitis, pregnancy, etc.)")
     const withoutExamples = (t) => String(t || '').replace(/\((e\.?\s?g|i\.?\s?e)\b[^)]*\)?/gi, ' ');
-    const words = fromName || underscored(withoutExamples(withoutFormat(label)));
+    const words = fromName || labelWords(withoutExamples(withoutFormat(label)));
     if (!words) return '';
     let kind = askedFor(words);
     if (!kind) return '';
@@ -1408,6 +1416,9 @@ else if (typeof exports === 'object')
     if (kind === 'billing'){ kind = 'number'; if (who === 'patient') who = 'clinician'; }
     // (nor is a college licence the patient's: "Designation / College ID #")
     if (kind === 'college' && who === 'patient') who = 'clinician';
+    // (a licence's number is a practitioner's college licence in their details, "Médecin … Numéro de
+    // licence"; anyone else's is a licence OSCAR doesn't hold, "Driver's licence number")
+    if (kind === 'licence'){ if (who !== 'clinician' && who !== 'family') return ''; kind = 'college'; }
     // (the family doctor's clinic isn't the clinician's: "PCP's Clinic Name")
     const tag = TAG_FOR.any[kind] !== undefined ? (who === 'office' || who === 'copy' || who === 'consultant' || (who === 'family' && kind === 'clinic') ? '' : TAG_FOR.any[kind]) : (TAG_FOR[who] || {})[kind] || '';
     return tag;
@@ -1428,9 +1439,10 @@ else if (typeof exports === 'object')
     copy:      {},                                               // ("Copy to", "cc": someone sent a copy; OSCAR 12 has no tags for them)
     consultant: {}                                               // ("Referred to", "Sleep disorder physician / facility": whom the patient is sent to)
   };
-  // What a field asks for, from the whole words of its label (lowercase, joined by "_").
-  // A date is today's only when it is the form's ("Date", "Date signed", "Date of referral", "Date sent":
-  // the day the clinician fills in, signs and sends it);
+  // What a field asks for, from the whole words of its label (lowercase, joined by "_", accents
+  // dropped: labelWords), in English or French ("Nom", "Date de naissance", "Courriel").
+  // A date is today's only when it is the form's ("Date", "Date signed", "Signature date", "Date de
+  // signature", "Date of referral", "Date sent": the day the clinician fills in, signs and sends it);
   // any other is the date of something else ("Date of loss", "LMP (date)", "Date seen"), and an
   // age is the patient's only when it is just "Age" ("Age at diagnosis", "Menopause (age)").
   function askedFor(words){
@@ -1443,91 +1455,111 @@ else if (typeof exports === 'object')
     // (not in the chart, or not the patient's own: an appointment, a maiden name, a doctor or
     // date the patient was seen by before, the facility, who initials, signs or witnesses: "Name of
     // witness (print)", the patient's employer: "EMPLOYER ADDRESS", a choice the writer names:
-    // "☐ Specialty Clinic (specify): ____")
-    if (hasWord('appointment|appt|maiden|seen|requisition|facility|initials|recorder|signature|sig|witness|employer|employers|time|hours|specify')) return '';
+    // "☐ Specialty Clinic (specify): ____", "Allergies ☐ Oui ☐ Non  Veuillez préciser : ____")
+    if (hasWord('appointment|appt|maiden|seen|requisition|facility|initials|recorder|witness|employer|employers|time|hours|specify|' +
+                'rendez_vous|rdv|jeune_fille|etablissement|initiales|temoin|temoins|employeur|heure|heures|preciser|precisez|specifier|specifiez')) return '';
+    // (a signature is the field's type, not a detail; but the date it is signed is the form's:
+    // "Signature date", "Date de signature")
+    if (hasWord('signature|sig') && !hasWord('date')) return '';
     // (a name the patient goes by, or went by, isn't the one in the chart: "Preferred Name",
-    // "Nickname", "Last name at birth (if different from above)")
-    if (hasWord('preferred_name|nickname|alias|birth_name') || (hasWord('at_birth') && hasWord('name|names|surname'))) return '';
+    // "Nickname", "Last name at birth (if different from above)", "Nom à la naissance")
+    if (hasWord('preferred_name|nickname|alias|birth_name|nom_prefere|surnom') || (hasWord('at_birth|a_la_naissance') && hasWord('name|names|surname|nom|noms'))) return '';
     // (a second number or contact isn't the chart's: "Alternate telephone number", "Alternative
-    // contact", "Other contact number"; not "Other names")
-    if (hasWord('alternate|alternative|other_contact|other_phone|other_telephone|other_number')) return '';
+    // contact", "Other contact number", "Autre numéro"; not "Other names")
+    if (hasWord('alternate|alternative|other_contact|other_phone|other_telephone|other_number|autre_numero|autre_telephone|autre_contact')) return '';
     // (one field for all of someone's ways to be reached holds no one detail: "Referring Agency
-    // Contact Information")
-    if (hasWord('contact_information|contact_info|contact_details')) return '';
-    if (hasWord('email|e_mail')) return 'email';
-    // (one field for two details holds neither alone: "Phone & Fax: ____", "Address and telephone number")
-    if (hasWord('fax|address') && hasWord('phone|telephone|tel')) return '';
-    if (hasWord('fax')) return 'fax';
-    if (hasWord('phn|hin|personal_health_number|health_number|health_card|care_card|carecard')) return hasWord('version') ? 'hinVersion' : 'hin';
-    if (hasWord('version_code')) return 'hinVersion';
-    if (hasWord('billing')) return 'billing';
-    // (a clinician's MSP number by its name in BC: "Medical Practitioner Number", "Provider No.")
-    if (hasWord('msp|ohip|practitioner_number|practitioner_no|provider_number|provider_no')) return 'number';
-    if (hasWord('sin|social_insurance_number|social_insurance_no|social_insurance')) return 'sin';
+    // Contact Information", "Coordonnées")
+    if (hasWord('contact_information|contact_info|contact_details|coordonnees')) return '';
+    if (hasWord('email|e_mail|courriel|adresse_electronique')) return 'email';
+    // (one field for two details holds neither alone: "Phone & Fax: ____", "Address and telephone number",
+    // "Téléphone / Télécopieur")
+    if (hasWord('fax|telecopieur|telec|address|adresse') && hasWord('phone|telephone|tel')) return '';
+    if (hasWord('fax|telecopieur|telec|telecopie')) return 'fax';
+    if (hasWord('phn|hin|personal_health_number|health_number|health_card|care_card|carecard|nam|assurance_maladie|carte_sante|ramq')) return hasWord('version') ? 'hinVersion' : 'hin';
+    if (hasWord('version_code|code_de_version')) return 'hinVersion';
+    if (hasWord('billing|facturation')) return 'billing';
+    // (a clinician's MSP number by its name in BC: "Medical Practitioner Number", "Provider No.",
+    // "Numéro de professionnel")
+    if (hasWord('msp|ohip|practitioner_number|practitioner_no|provider_number|provider_no|numero_de_professionnel|no_de_professionnel')) return 'number';
+    if (hasWord('sin|social_insurance_number|social_insurance_no|social_insurance|nas|assurance_sociale')) return 'sin';
     // (a clinician's licence with their college: "College ID #", "CPSID"; not a word in a name, "Name of college")
     if (hasWord('college_id|college_no|college_number|college_registration|cpsid|cpso|cpsbc') || /^college$/.test(words)) return 'college';
-    // ("born ____" is the birth date too, but not "Place born" or "Country born")
-    if (hasWord('dob|date_of_birth|birth_date|birthdate') || (hasWord('born') && !hasWord('place|country|city|town|province|where'))) return 'dob';
-    // (a phone's kind in a letter: "Phone (c)", "Tel (W)")
-    if (hasWord('cell|mobile') || (hasWord('phone|telephone|tel') && hasWord('c'))) return 'cell';
-    if (hasWord('work_phone|business_phone') || (hasWord('phone|telephone|tel') && hasWord('w'))) return 'workPhone';
+    // (a licence's number: the college licence in a clinician's details, "Numéro de licence"; guessTag
+    // tells whose it is, as a patient's is no tag, "Driver's licence number")
+    if (hasWord('licence|license|permis') && (hasWord('number|no|numero|n|num') || /^(licence|license|permis)$/.test(words))) return 'licence';
+    // ("born ____" is the birth date too, but not "Place born" or "Country born"; "Date de naissance",
+    // "DDN", "Né(e) le", not "Lieu de naissance")
+    if (hasWord('dob|date_of_birth|birth_date|birthdate|date_de_naissance|ddn|ne_le|nee_le|ne_e_le') ||
+        (hasWord('born|naissance') && !hasWord('place|country|city|town|province|where|lieu|pays|ville'))) return 'dob';
+    // (a phone's kind in a letter: "Phone (c)", "Tel (W)"; "Cellulaire", "Téléphone portable")
+    if (hasWord('cell|mobile|cellulaire') || (hasWord('phone|telephone|tel') && hasWord('c|portable'))) return 'cell';
+    if (hasWord('work_phone|business_phone') || (hasWord('phone|telephone|tel') && hasWord('w|travail'))) return 'workPhone';
     // (a number to reach someone at is their phone: "Contact Number", "Contact No.", "Ph#"; the second
     // of two is OSCAR's second phone, phone2: "Primary Contact Number", "Secondary Contact Number")
-    if (hasWord('phone|telephone|tel|ph|contact_number|contact_no|contact_num')) return hasWord('secondary') ? 'workPhone' : 'phone';
+    if (hasWord('phone|telephone|tel|ph|contact_number|contact_no|contact_num')) return hasWord('secondary|secondaire') ? 'workPhone' : 'phone';
     // (an address that names its city or postal code with it is the whole address: "Mailing address
     // (No., Street, Apt.), City/Town, Province/Territory, Postal code")
-    if (hasWord('address') && hasWord('city|town|province|postal|postal_code|zip')) return 'fullAddress';
+    if (hasWord('address|adresse') && hasWord('city|town|province|postal|postal_code|zip|ville|municipalite')) return 'fullAddress';
     if (hasWord('postal|postal_code|zip')) return 'postal';
-    if (hasWord('city|town')) return 'city';
+    if (hasWord('city|town|ville|municipalite|localite')) return 'city';
     if (hasWord('province')) return 'province';
-    if (hasWord('address|street')) return 'address';
+    if (hasWord('address|street|adresse|rue')) return 'address';
     // ("M/F"; not a gender the patient identifies as, which isn't OSCAR's sex: "Identifying Gender",
-    // "Gender identity", "My identified gender is"; nor pronouns, "Preferred gender pronoun(s)")
-    if (hasWord('sex|gender|m_f|f_m|mf|fm')) return hasWord('identity|identifying|identifies|identified|affirmed|pronoun|pronouns') ? '' : 'sex';
+    // "Gender identity", "My identified gender is", "Prefer to self-describe", "Se décrire"; nor
+    // pronouns, "Preferred gender pronoun(s)")
+    if (hasWord('sex|gender|m_f|f_m|mf|fm|sexe|genre'))
+      return hasWord('identity|identifying|identifies|identified|affirmed|pronoun|pronouns|describe|self_describe|identite|identifie|decrire|pronoms') ? '' : 'sex';
     // (an agency or organization isn't a person, nor a detail OSCAR holds: "Referring Agency")
-    if (hasWord('agency|organization|organisation')) return '';
+    if (hasWord('agency|organization|organisation|agence|organisme')) return '';
     // (a clinic's date or time is when, not the clinic: "BCW Clinic Date")
-    if (hasWord('clinic') && !hasWord('date|time')) return 'clinic';
-    if (/^(date|today|todays_date|current_date|form_date)$/.test(words) || (hasWord('date') && hasWord('signed|referral|referred|request|requested|today|todays|sent|faxed|completed'))) return 'today';
+    if (hasWord('clinic|clinique') && !hasWord('date|time|heure')) return 'clinic';
+    if (/^(date|today|todays_date|current_date|form_date|date_du_jour|aujourdhui)$/.test(words) ||
+        (hasWord('date') && hasWord('signed|signature|sig|referral|referred|request|requested|today|todays|sent|faxed|completed|' +
+                                    'signe|signee|demande|reference|envoi|envoye|transmis|rempli|remplie|aujourdhui'))) return 'today';
     if (/^(patient_)?age$/.test(words)) return 'age';
     if (hasWord('date|age')) return '';
-    if (/medical_history/.test(words)) return 'history';
+    if (/medical_history|antecedents_medicaux/.test(words)) return 'history';
     // (medications asked for with another detail in one field are neither alone: "Allergies &
     // Medications", "Reason for Referral/Diagnoses/Current Medications", "Presenting symptoms &
     // current medications")
-    if (hasWord('medications|meds|medication_list')) return /allerg|diagnos|symptom|reason/.test(words) ? '' : 'meds';
-    if (hasWord('allergies|allergy|drug_allergies')) return 'allergies';                                // ("Allergies: ____"; with medications, neither)
-    // (both names in one field, first name first: "Legal First & Last Name", "Given name and surname")
-    if (hasWord('first|given') && hasWord('last|surname')) return /(^|_)(first|given)_.*(last|surname)/.test(words) ? 'firstLastName' : 'name';
-    if (hasWord('last|surname')) return 'lastName';
+    if (hasWord('medications|meds|medication_list|medicaments|medicament')) return /allerg|diagnos|symptom|reason|raison|motif/.test(words) ? '' : 'meds';
+    if (hasWord('allergies|allergy|drug_allergies|allergie')) return 'allergies';                                // ("Allergies: ____"; with medications, neither)
+    // (both names in one field, first name first: "Legal First & Last Name", "Given name and surname",
+    // "Prénom et nom"; last name first, "Nom, prénom")
+    if (hasWord('first|given|prenom|prenoms') && hasWord('last|surname|nom|noms'))
+      return /(^|_)(first|given|prenom|prenoms)_.*(last|surname|nom|noms)(_|$)/.test(words) ? 'firstLastName' : 'name';
+    if (hasWord('last|surname|nom_de_famille')) return 'lastName';
     // (a first name by name, or the word alone beside a surname: "Given name(s)", "Surname ____ Given
-    // ____"; not another first or given thing: "First pregnancy", "No. of children given birth to")
-    if (hasWord('first|given') && (hasWord('name|names') || /^(first|given)$/.test(words))) return 'firstName';
+    // ____", "Prénom"; not another first or given thing: "First pregnancy", "No. of children given birth to")
+    if ((hasWord('first|given') && (hasWord('name|names') || /^(first|given)$/.test(words))) || hasWord('prenom|prenoms')) return 'firstName';
     if (hasWord('middle')) return '';
-    // a name, or the person themselves ("Referring Physician: ____", "Family Doctor: ____")
-    if (hasWord('name|physician|doctor|md|dr|provider|practitioner|prescriber|prescribing|gp|mrp|referring|referred_by')) return 'name';
+    // a name, or the person themselves ("Referring Physician: ____", "Family Doctor: ____", "Nom",
+    // "Médecin référent")
+    if (hasWord('name|physician|doctor|md|dr|provider|practitioner|prescriber|prescribing|gp|mrp|referring|referred_by|' +
+                'nom|noms|medecin|docteur|prescripteur|omnipraticien|referent|refere_par')) return 'name';
     return '';
   }
 
-  // A date's order as printed with it, day first ("D/M/Y", "(dd/mm/yyyy)") or year first
-  // ("YYYY/MM/DD"), in uppercase text; or just its start, which OCR reads more surely than the
-  // rest: "(dd/mm/yyyy)" read as "(dd/merenyy yy)"
-  const DAY_FIRST_RE = /\bD{1,2}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*Y{1,4}\b|\bD{1,2}\s*[\/.\-]\s*M/;
-  const YEAR_FIRST_RE = /\bY{1,4}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*D{1,2}\b|\bY{2,4}\s*[\/.\-]\s*M/;
+  // A date's order as printed with it, day first ("D/M/Y", "(dd/mm/yyyy)", French "JJ/MM/AAAA") or
+  // year first ("YYYY/MM/DD", "AAAA-MM-JJ"), in uppercase text; or just its start, which OCR reads
+  // more surely than the rest: "(dd/mm/yyyy)" read as "(dd/merenyy yy)". (French's year, "AAAA", is
+  // at least two A's, so a word such as "AMD" isn't a date)
+  const DAY_FIRST_RE = /\bD{1,2}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*Y{1,4}\b|\bD{1,2}\s*[\/.\-]\s*M|\bJ{1,2}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*A{2,4}\b|\bJ{1,2}\s*[\/.\-]\s*M/;
+  const YEAR_FIRST_RE = /\bY{1,4}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*D{1,2}\b|\bY{2,4}\s*[\/.\-]\s*M|\bA{2,4}\s*[\/.\-]?\s*M{1,4}\s*[\/.\-]?\s*J{1,2}\b|\bA{2,4}\s*[\/.\-]\s*M/;
 
-  // Whether a field's label names a stamp ("Doctor stamp", "Clinic stamp")
-  const namesAStamp = (text) => /(^|[^a-z])stamps?([^a-z]|$)/i.test(String(text || ''));
-  // Whether a field's label names a signature ("Signature", "Practitioner signature", "Signed by")
-  const labelNamesASignature = (label) => /(^|[^a-z])(signature|sig|signed)([^a-z]|$)/i.test(String(label || ''));
+  // Whether a field's label names a stamp ("Doctor stamp", "Clinic stamp", "Tampon de la clinique")
+  const namesAStamp = (text) => /(^|[^a-z])(stamps?|timbres?|tampons?|cachets?)([^a-z]|$)/i.test(plainText(text));
+  // Whether a field's label names a signature ("Signature", "Practitioner signature", "Signed by", "Signé par")
+  const labelNamesASignature = (label) => /(^|[^a-z])(signature|sig|signed|signe|signee)([^a-z]|$)/i.test(plainText(label));
   // Whether a field's label names one date, so the field is a date field: "Date", "Date signed",
   // "Date of injury", "LMP date", "Due date". Not a birth date (a calendar is no help for one), nor
-  // dates ("Date(s)"), a date with something else ("Date and time", "Date and reason"), an age,
-  // or a question
+  // dates ("Date(s)"), a date with something else ("Date and time", "Date and reason", "Date et
+  // heure"), an age, or a question. In French too: "Date de l'évaluation", not "Date de naissance"
   function labelNamesADate(label){
     if (/\?\s*$/.test(label || '')) return false;
-    const words = String(label || '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const words = labelWords(label);
     const hasWord = (re) => new RegExp('(^|_)(' + re + ')(_|$)').test(words);
-    return hasWord('date') && !hasWord('dates|s|dob|birth|birthdate|born|time|hours|age|and|or');
+    return hasWord('date') && !hasWord('dates|s|dob|birth|birthdate|born|time|hours|age|and|or|naissance|ddn|heure|heures|et|ou');
   }
   // The format a date field's calendar should fill in, from the date's order and separator as
   // printed with it ("(dd/mm/yyyy)" is D/M/Y, "YYYY-MM-DD" is Y-M-D), year first with dashes where
@@ -1540,16 +1572,18 @@ else if (typeof exports === 'object')
   }
 
   // A tag made more exact by the words printed under the field, or in its label: "FIRST  MIDDLE
-  // LAST" under a name is the first name first (first_last_name; OSCAR's patient_name is "Last,
-  // First"), "First" alone the first name, "Last" alone the last; "D/M/Y" under a birth date is
-  // day first (dobc; dobc2 is year first)
+  // LAST" ("PRÉNOM  NOM") under a name is the first name first (first_last_name; OSCAR's
+  // patient_name is "Last, First"), "First" alone the first name, "Last" alone the last; "D/M/Y"
+  // ("JJ/MM/AAAA") under a birth date is day first (dobc; dobc2 is year first)
   function captionTag(tag, caption){
-    const c = ' ' + caption.toUpperCase() + ' ';
-    const first = c.search(/\b(FIRST|GIVEN)\b/), last = c.search(/\b(LAST|SURNAME)\b/);
+    const c = ' ' + plainText(caption).toUpperCase() + ' ';
+    const first = c.search(/\b(FIRST|GIVEN|PRENOMS?)\b/), last = c.search(/\b(LAST|SURNAME|NOMS?)\b/);
     if (tag === 'patient_name' && first >= 0 && last > first) return 'first_last_name';
     // (just one of them under a name: "My legal name is ____ ____" over "First" and "Last")
     if (tag === 'patient_name' && /^ (FIRST|GIVEN)( NAMES?)? $/.test(c)) return 'patient_nameF';
+    if (tag === 'patient_name' && /^ (PRENOMS?) $/.test(c)) return 'patient_nameF';
     if (tag === 'patient_name' && /^ (LAST|SURNAME|FAMILY)( NAMES?)? $/.test(c)) return 'patient_nameL';
+    if (tag === 'patient_name' && /^ NOM DE FAMILLE $/.test(c)) return 'patient_nameL';
     if (tag === 'dobc2' || tag === 'dob'){
       if (DAY_FIRST_RE.test(c)) return 'dobc';
       if (YEAR_FIRST_RE.test(c)) return 'dobc2';
@@ -1577,20 +1611,22 @@ else if (typeof exports === 'object')
   // facility: no tags) or someone sent a copy ("COPY TO (NAME AND ADDRESS)", "Copies of report to",
   // "cc": not the column's or the box's owner, whoever's details are around it); guessTag turns
   // it into the tag (TAG_FOR).
+  // (in French too, accents dropped, plainText: "Copie à", "Réservé à l'administration", "Médecin
+  // traitant", "Proche aidant", "Médecin référent", "Renseignements destinés aux patients")
   const OWNER_CUES = [
-    ['copy', /\b(cop(y|ies)\b( \w+){0,2} to|cc)\b/],
-    ['office', /\b(office use|for office|for( [\w-]+){1,2} use only|x-?ray use|completed by (the )?clerk|completed by( the)?( [\w-]+){0,3} staff)\b/],
+    ['copy', /\b(cop(y|ies)\b( \w+){0,2} to|cc|copies? (conforme )?a)\b/],
+    ['office', /\b(office use|for office|for( [\w-]+){1,2} use only|x-?ray use|completed by (the )?clerk|completed by( the)?( [\w-]+){0,3} staff|reservee?s? (a|au|aux)|usage (interne|administratif)|a l usage (du|de la|des))\b/],
     // (whom the patient is sent to, a physician too, unless it is the sender's: "Referred to", "Name of
     // Polysomnography Facility / Sleep Disorder Physician", not "Referring facility". Not "specialist":
     // the word is as often in a question, "Any other services/specialists involved?")
-    ['consultant', /^(?!.*\b(referring|referred by|referral source)\b).*\b(referred to|refer to|facility|facilities)\b/],
-    ['family', /\b(family|primary care) (doctor|physician|md|dr|practitioner|provider)\b|\b(gp|mrp|pcp)\b|\bg\.?\s?p\b/],
-    ['guardian', /\b(parents?|guardians?|caregivers?|next of kin|(legal )?representatives?|directors?|emergency contact|in case of emergency|substitute decision maker|witness(es)?|support (persons?|people|contacts?)|names? of supports?|personal supports?|pharmac(y|ies)|friends?|family members?)\b/],
-    ['clinician', /\b(referring|referred by|referral source|physicians?|practitioner|provider|prescriber|prescribing|md|np|mw|dr|doctor|signature|clinic|(?<!post )office)\b/],   // (not an address's "Post Office Box")
-    ['patient', /\b(patients?|participants?|clients?|phn|personal health|care ?card|carecard|date of birth|birth ?date|dob|born|sex|gender|maiden|home|cell|mobile)\b/]
+    ['consultant', /^(?!.*\b(referring|referred by|referral source|referente?|referee? par)\b).*\b(referred to|refer to|facility|facilities|referee? a|etablissements?)\b/],
+    ['family', /\b(family|primary care) (doctor|physician|md|dr|practitioner|provider)\b|\b(gp|mrp|pcp)\b|\bg\.?\s?p\b|\bmedecin (de famille|traitant)\b|\bomnipraticien(ne)?\b/],
+    ['guardian', /\b(parents?|guardians?|caregivers?|next of kin|(legal )?representatives?|directors?|emergency contact|in case of emergency|substitute decision maker|witness(es)?|support (persons?|people|contacts?)|names? of supports?|personal supports?|pharmac(y|ies)|friends?|family members?|tuteurs?|tutrices?|(proches? )?aidante?s?|personne a (contacter|joindre)|en cas d urgence|temoins?|representante?s? legale?s?|mandataires?|pharmacies?)\b/],
+    ['clinician', /\b(referring|referred by|referral source|physicians?|practitioner|provider|prescriber|prescribing|md|np|mw|dr|doctor|signature|clinic|(?<!post )office|referente?|referee? par|medecins?|docteure?|prescripteur|prescrit par|clinique|bureau)\b/],   // (not an address's "Post Office Box")
+    ['patient', /\b(patients?|participants?|clients?|phn|personal health|care ?card|carecard|date of birth|birth ?date|dob|born|sex|gender|maiden|home|cell|mobile|patientes?|usager(e)?s?|beneficiaires?|date de naissance|ddn|assurance maladie|sexe|jeune fille|domicile|maison|cellulaire)\b/]
   ];
   // Whose details a text names ("Referring physician" -> clinician), from OWNER_CUES, or ''
-  const ownerCue = (text) => { const t = String(text || '').toLowerCase(); for (const [o, re] of OWNER_CUES) if (re.test(t)) return o; return ''; };
+  const ownerCue = (text) => { const t = plainText(text).toLowerCase().replace(/'/g, ' '); for (const [o, re] of OWNER_CUES) if (re.test(t)) return o; return ''; };
   // Each labelled text field's owner, as a Map. `read` is OCR's words in lines; boxOf as for
   // tagFields
   function fieldOwners(found, read, boxOf){
@@ -1750,6 +1786,12 @@ else if (typeof exports === 'object')
       f.oscarTag = guessTag('', f.type, f.label, owners.get(f));
       if (f.caption) f.oscarTag = captionTag(f.oscarTag, f.caption);
       f.oscarTag = captionTag(f.oscarTag, f.label);
+    });
+    // A plain name on the row of a field for the first name is the rest of the name, the last name:
+    // "Nom : ____  Prénom : ____", "Name: ____  First name: ____"
+    const sameRow = (f, g) => Math.min(g.y + g.height, f.y + f.height) - Math.max(g.y, f.y) >= Math.min(g.height, f.height)*0.5;
+    writes.filter(f => f.oscarTag === 'patient_name' && !f._column).forEach(f => {
+      if (writes.some(g => g !== f && g.oscarTag === 'patient_nameF' && sameRow(f, g))) f.oscarTag = 'patient_nameL';
     });
     // A blank labelled only by a phone's kind, after the patient's phone on its row, is that kind
     // of the patient's phone: "Tel (Home): ____ (Work): ____ (cell): ____", "Phone numbers: (H)
@@ -4696,11 +4738,12 @@ else if (typeof exports === 'object')
   const OCR_LANGUAGES = ['eng', 'eng+fra', 'fra'];
   let ocrLanguage = 'eng';
   try { const kept = localStorage.getItem('eformMapper.ocrLanguage'); if (location.hash !== '#test' && OCR_LANGUAGES.includes(kept)) ocrLanguage = kept; } catch(e) {}
-  // Reads words in other languages from now on: the next page read starts a new worker for them
-  function setOcrLanguage(lang){
+  // Reads words in other languages from now on: the next page read starts a new worker for them.
+  // keep: false doesn't keep the choice in this browser (a test case's language)
+  function setOcrLanguage(lang, keep = true){
     if (!OCR_LANGUAGES.includes(lang) || lang === ocrLanguage) return;
     ocrLanguage = lang;
-    try { localStorage.setItem('eformMapper.ocrLanguage', lang); } catch(e) {}
+    if (keep) try { localStorage.setItem('eformMapper.ocrLanguage', lang); } catch(e) {}
     if (ocrWorkerReady){ const old = ocrWorkerReady; ocrWorkerReady = null; old.then(ocr => ocr && ocr.terminate()).catch(() => {}); }
   }
   // Starts Tesseract (OCR) from the copies embedded in this page, once for each choice of languages
@@ -4810,15 +4853,16 @@ else if (typeof exports === 'object')
   // and on OCR's words: onLine, a line read as a word (markLineWords)
   // addField keeps only the field's own properties, so these go no further than Auto Detect.
   // Shared by the steps below (positions in page-image pixels)
-  const hasLetters = (t) => /[A-Za-z]/.test(t);
+  // (letters with accents count as letters: "à", "ÉVALUATION")
+  const hasLetters = (t) => /[A-Za-z]/.test(plainText(t));
   // Text in capitals, a heading's: at least `min` letters, nearly all capitals ("REFERRING MD")
-  const capsText = (t, min = 3) => { const l = t.replace(/[^A-Za-z]/g, ''); return l.length >= min && l.replace(/[^A-Z]/g, '').length >= l.length*0.8; };
+  const capsText = (t, min = 3) => { const l = plainText(t).replace(/[^A-Za-z]/g, ''); return l.length >= min && l.replace(/[^A-Z]/g, '').length >= l.length*0.8; };
   // A label that is a heading or starts with one ("PRESENT COMPLAINT (Please ..."), other than a
   // short code in capitals ("MSP", "PHN")
-  const headingLabel = (t) => /^[A-Z][A-Z\s]{5,}/.test(t) || capsText(t, 5);
+  const headingLabel = (t) => /^[A-Z][A-Z\s]{5,}/.test(plainText(t)) || capsText(t, 5);
   // Words that make a sentence, not a label: more than six, or several starting in lower case
-  // ("... if one of the following is present:", a sentence's second line)
-  const isSentence = (ws) => ws.length > 6 || (ws.length >= 3 && /^[a-z]/.test(ws[0].text));
+  // ("... if one of the following is present:", a sentence's second line, "à la date ...")
+  const isSentence = (ws) => ws.length > 6 || (ws.length >= 3 && /^[a-z]/.test(plainText(ws[0].text)));
   // Words as one phrase, without the punctuation at its ends ("Name:" -> "Name")
   const phraseText = (ws) => ws.map(w => w.text).join(' ').replace(/[\s:;.,*#]+$/, '').replace(/^[^A-Za-z0-9]+/, '').trim();
   // Whether a phrase ends with a colon
@@ -5236,7 +5280,7 @@ else if (typeof exports === 'object')
       if (next) Object.assign(next, { label: f.label, _words: f._words });
     });
     // (whether a cell's one label asks for the blank after it)
-    const namesADetail = (f) => { const kind = askedFor(String(f.label || '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''));
+    const namesADetail = (f) => { const kind = askedFor(labelWords(f.label));
       return !!kind && !['name', 'firstLastName', 'today', 'clinic', 'history', 'meds', 'allergies'].includes(kind); };
     // (a field just under the label, over its words: the cell's blank, the label over it, "Date of
     // Birth (dd/mm/yyyy)" over ____)
@@ -6115,7 +6159,7 @@ else if (typeof exports === 'object')
       const annots = await page.getAnnotations({ intent: 'display' });
       const fieldNamePart = (v) => String(v || '').replace(/\[\d+\]/g, '').split('.').filter(Boolean).pop() || '';
       // (a PDF name as a field name: its last part, lowercase words joined by _)
-      const tidy = (v) => fieldNamePart(v).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+      const tidy = (v) => plainText(fieldNamePart(v)).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
       const out = [];
       annots.forEach(a => {
         if (!isPdfFormField(a)) return;
@@ -6584,8 +6628,9 @@ else if (typeof exports === 'object')
       if (opts.undo !== false) pushUndo();
       const before = getPageFields(page).length;
       const used = new Set(state.fields.map(k => k.name));
-      // (a label as a field name: lowercase words joined by _, at most 40 characters)
-      const tidy = (v) => String(v).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
+      // (a label as a field name: lowercase words joined by _, accents dropped, at most 40 characters:
+      // "Prénom" -> "prenom")
+      const tidy = (v) => plainText(v).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '');
 
       // (a fillable PDF's fields keep the PDF's names)
       if (!fromPdf) found.forEach(f => {
@@ -8511,7 +8556,9 @@ function checkEform(){
   // Opening this page with #test at the end of its address runs tests/auto-detect.js (in the
   // tests folder beside this file) against it. Only then is Auto Detect reachable from outside.
   if (location.hash === '#test'){
+    // (setOcrLanguage: the languages a case's words are read in, its ocrLanguage; English unless it says)
     window.eformMapperTest = { state, detectCurrentPage, renderAll, createPageDOM, setCurrentPage, buildExportHtml, parseTemplateHtml, pdfFormFields,
+      setOcrLanguage: (lang) => setOcrLanguage(lang || 'eng', false),
       readPdfFields: async (data, pdfPage) => readPdfPageFields(await pdfDocFromBase64(data), pdfPage) };
     const s = document.createElement('script');
     s.src = 'tests/auto-detect.js';

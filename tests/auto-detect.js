@@ -228,6 +228,7 @@
     const run = async () => {
       try {
         pages = await eformPages(c.html, c.images);
+        T.setOcrLanguage(entry.ocrLanguage);                // (its words read in its own languages)
         for (const pg of pages){ onPage(pg.n, pages.length); await detectOn(firstPage + pg.n - 1, pg.imgData, pg.file, {}, true, pdfPage(c, pg.n)); }
         const draft = draftOf(firstPage, pages.length);
         const built = await eformPages(draft.html, draft.images);
@@ -702,6 +703,7 @@
       const total = varied.reduce((s, k) => s + k.pages.length*k.vs.length, 0);
       let done = 0;
       for (const { c, entry, pages, vs } of varied) for (const pg of pages){
+        T.setOcrLanguage(entry.ocrLanguage);
         const base = await loadImage(pg.img);
         for (const v of vs){
           progress(`poorer copies: processing ${++done} of ${total} (${c.name}${pg.of > 1 ? `, page ${pg.n}` : ''}, ${v.name})…`);
@@ -786,6 +788,8 @@
     `//           { test, page, region: [x, y, width, height], reason }. The test is one of the keys\n` +
     `//           above; boxes whose centre is in the region (page-image pixels) on that page are\n` +
     `//           left out of it. Without a page, every page; without a region, the whole page.\n` +
+    `//   ocrLanguage (optional) the languages its words are read in, as "Read words in" sets them:\n` +
+    `//           "eng+fra" (English + French) or "fra"; English without it\n` +
     `//   variations (optional) true: its pages are also tested, tick boxes and fields, in copies\n` +
     `//           as a clean PDF can come (rendered at another size, printed faint) when asked\n` +
     `//   variationSkip (optional) tick boxes to leave out of a variation's "each expected tick box\n` +

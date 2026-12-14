@@ -34,6 +34,10 @@ const fs = require('fs'), path = require('path'), os = require('os');
   const ji = args.indexOf('--jobs'), jobsAsked = ji >= 0 ? Number(args[ji + 1]) : Math.max(1, Math.min(4, Math.floor(os.cpus().length/2)));
   let images = args.filter((a, i) => a !== '--log' && a !== '--jobs' && !(ji >= 0 && i === ji + 1));
   // (each page to read: { label, src } for an image file, { label, data } for a session's page)
+  // (the languages each case's words are read in, by its folder: its ocrLanguage in cases/index.js)
+  const languageOf = (() => { const window = {}; new Function('window', fs.readFileSync(path.join(__dirname, 'cases', 'index.js'), 'utf8'))(window);
+    return Object.fromEntries((window.TEST_CASE_LIST || []).map(e => [e.folder, e.ocrLanguage || 'eng'])); })();
+  const caseLanguage = (label) => { const m = String(label).match(/tests\/cases\/([^/]+)\//); return (m && languageOf[m[1]]) || 'eng'; };
   let pages = images.map(img => ({ label: img, src: img }));
   if (!images.length){
     const cases = path.join(__dirname, 'cases');
@@ -68,8 +72,9 @@ const fs = require('fs'), path = require('path'), os = require('os');
         const i = next++, pg = pages[i];
         logged.length = 0;
         // Each image on page 1 of the app, from no fields at all, as the tests do
-        const lines = await page.evaluate(async ({ src, given, label }) => {
+        const lines = await page.evaluate(async ({ src, given, label, lang }) => {
           const T = window.eformMapperTest;
+          T.setOcrLanguage(lang);
           const data = given || await (async () => {
             const blob = await fetch(src).then(r => { if (!r.ok) throw new Error('Could not read ' + src); return r.blob(); });
             return new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
@@ -81,7 +86,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
           T.setCurrentPage(1);
           await T.detectCurrentPage();
           return T.state.fields.filter(f => f.type !== 'fontbuttons').map(f => [f.type, f.name, f.oscarTag || '', f.x.toFixed(2), f.y.toFixed(2), f.width.toFixed(2), f.height.toFixed(2)].join(' | '));
-        }, { src: pg.src && base + pg.src, given: pg.data || null, label: pg.src ? base + pg.src : pg.label });
+        }, { src: pg.src && base + pg.src, given: pg.data || null, label: pg.src ? base + pg.src : pg.label, lang: caseLanguage(pg.label) });
         outputs[i] = [`### ${pg.label} (${lines.length})`, ...lines, ...logged.map(l => '> ' + l)];
       }
     } finally {

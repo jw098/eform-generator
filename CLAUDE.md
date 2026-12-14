@@ -109,7 +109,9 @@ no tags).
    captions and section headings (`sectionFields`: a one-line field with no other label takes its
    caption, and several captions spaced along a line are a field each).
 5. Names from the labels, then tags (`tagFields`: `fieldOwners` → `guessTag` / `askedFor` /
-   `TAG_FOR` → `captionTag`), then date fields: a one-line field whose label names a date
+   `TAG_FOR` → `captionTag`), in English or French: a label is matched as plain words, accents
+   dropped and "d'"/"l'" split off (`plainText`, `labelWords`), against lists of both languages'
+   words, always (a bilingual "Name / Nom" whatever OCR reads). Then date fields: a one-line field whose label names a date
    (`labelNamesADate`, not a birth date) becomes one, in the format printed with it
    (`printedDateFormat`); and a field whose tag fills several lines (`label`, `clinic_label`)
    is a text area (`fitMultilineFields`). A stamp's label gives its details (`guessTag`:
@@ -135,7 +137,8 @@ python3 -m http.server 8000 &
 PW_CHANNEL= node tests/ci.js "http://localhost:8000/eForm_Generator.html#test" --variations
 ```
 
-Every test must pass; to-dos (○) are allowed. CI runs the same on each push, then the line
+Every test must pass; to-dos (○) are allowed. The tests read words in English ("Read words in"),
+but a case with an `ocrLanguage` ("eng+fra" for a French form) in its entry. CI runs the same on each push, then the line
 tests: whether each band of ink on the case pages is taken for a line, against the labels in
 `tests/cases/lines.js` (1: a line that bounds a field; 0: words, an underline, any part of a
 bar but its bottom edge, a line's split-off edge). Run them after any change to the ink map, `bands` or the line
