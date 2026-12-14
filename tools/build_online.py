@@ -74,6 +74,7 @@ WORDING = [
      'the others (pdf.js\'s worker and fonts when a PDF is opened, the OCR engine and English data when Auto Detect '
      'reads words) | The computer\'s IP address and browser, as for any web request; nothing is uploaded: no form or '
      'patient data |\n| cdnjs (Cloudflare) |', 1),
+    ('eng.traineddata (tessdata_best_int, Apache-2.0) as base64.', 'eng.traineddata (tessdata_best_int, Apache-2.0).', 1),
     ('Embedded as base64 (id="tesseractEngData").', 'Downloaded from its npm package (id="tesseractEngData").', 1),
 ]
 
