@@ -7,7 +7,7 @@ package). **Auto Detect** finds the tick boxes and the places to write, and sugg
 ## Layout
 
 - `eForm_Generator.html`: the whole app, one file (~6,200 lines). It runs
-  offline from disk, so its libraries are embedded (pdf.js, Tesseract.js with its English
+  offline from disk, so its libraries are embedded (pdf.js, Tesseract.js with its English and French
   data, an Emscripten module): lines ~500–870 are minified or base64 vendor code, some lines
   megabytes long. Don't edit them, and keep searches off them (a search that hits them prints
   megabytes). The app's own code starts around line 900.
