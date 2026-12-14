@@ -42,7 +42,7 @@ The tests also run on GitHub on each push and pull request
 (`.github/workflows/tests.yml`), in the Chrome that GitHub's runners come with, driven by
 `ci.js`. A failing test fails the run. Its log shows the same expected/actual lines as the
 panel under each failure and each to-do (with the to-do's reason), and what each test skipped.
-To-dos don't fail it. Each run tests the poorer copies too. To run it again
+To-dos don't fail it. While it runs, the log shows each shard's progress as the panel's title does ("[shard 2/4] running… processing page 12 of 40"); the results come after, once every shard is done, in the same order whatever the shards. A shard whose progress stops for 10 minutes fails the run. Each run tests the poorer copies too. To run it again
 by hand: Actions → Auto Detect tests → Run workflow.
 
 To run it the same way on your own computer (with Node and Chrome installed):

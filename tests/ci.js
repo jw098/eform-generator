@@ -39,6 +39,22 @@ function jobsOf(args){
   return Number.isInteger(n) && n >= 1 ? n : 1;
 }
 
+// Waits until the page says it's done (`done`, run in the page), printing the panel's progress
+// to stderr as it changes ("processing page 12 of 40"), each line with its shard. There's no
+// limit on the whole run, which can take half an hour on GitHub: only on a run whose progress
+// hasn't changed for STALL_MINUTES, taken to have stopped.
+const STALL_MINUTES = 10;
+async function waitShowingProgress(page, done, arg, shard){
+  let last = null, since = Date.now();
+  for (;;){
+    if (await page.evaluate(done, arg)) return;
+    const progress = await page.evaluate(() => window.eformMapperTest && window.eformMapperTest.progress);
+    if (progress !== last){ last = progress; since = Date.now(); if (progress) console.error(`${shard}${progress}`); }
+    else if (Date.now() - since > STALL_MINUTES*60000) throw new Error(`no progress for ${STALL_MINUTES} minutes${shard ? ` (${shard.trim()})` : ''}, at: ${last}`);
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
 // One shard's results: the app with #test in a browser of its own, told which shard it is
 async function runShard(url, variations, index, of, channel, cdn){
   const browser = await chromium.launch(channel ? { channel } : {});
@@ -48,12 +64,13 @@ async function runShard(url, variations, index, of, channel, cdn){
     page.on('pageerror', err => console.error(`page error${of > 1 ? ` (shard ${index + 1})` : ''}:`, err.message));
     await page.addInitScript(s => { window.eformMapperTestShard = s; }, { index, of });
     await page.goto(url);
-    await page.waitForFunction(() => window.eformMapperTest && window.eformMapperTest.results, null, { timeout: 1800000 });
+    const shard = of > 1 ? `[shard ${index + 1}/${of}] ` : '';
+    await waitShowingProgress(page, () => !!(window.eformMapperTest && window.eformMapperTest.results), null, shard);
     let results = await page.evaluate(() => window.eformMapperTest.results);
     // (the panel offers the poorer copies only when the shard has a case with variations)
     if (variations && await page.$('text=Also test poorer copies')){
       await page.click('text=Also test poorer copies');
-      await page.waitForFunction(n => window.eformMapperTest.results.length > n, results.length, { timeout: 1800000 });
+      await waitShowingProgress(page, n => window.eformMapperTest.results.length > n, results.length, shard);
       results = await page.evaluate(() => window.eformMapperTest.results);
     }
     return results;

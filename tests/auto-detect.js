@@ -651,7 +651,8 @@
   let nextPage = 1;                                       // the app page the next case starts on
   let entries = [];
   const loaded = {};                                     // folder -> case, once read
-  const progress = (text) => { title.textContent = 'Auto Detect tests: ' + text; };
+  // What the run is doing, on the panel's title and in T.progress (which ci.js prints as it goes)
+  const progress = (text) => { title.textContent = 'Auto Detect tests: ' + text; T.progress = text; };
   async function runAll(getFile){
     try {
       // Read every case first, to know how many pages there are to process
